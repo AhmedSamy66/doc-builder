@@ -162,10 +162,6 @@ function getStoredImageFile(imageValue: ImageFileValue | undefined) {
   return imageValue?.file;
 }
 
-function hasTextReplacementValue(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
 export function validateImageFile(
   imageValue: ImageFileValue | undefined,
   field: ImageReplacementField,
@@ -301,32 +297,31 @@ export function buildMultipartPayload({
   const selectedUploadedTemplates = selectedTemplates.filter(
     (template) => template.file,
   );
-  const textReplacements = sortByOrder(schema.textFields)
-    .map((field): TextReplacementPayload | undefined => {
-      const value = textValues[field.id];
-
-      if (!hasTextReplacementValue(value)) {
-        return undefined;
-      }
-
-      return {
-        fieldId: field.id,
-        label: field.label.trim(),
-        replacementTarget: field.replacementTarget.trim(),
-        type: field.type,
-        value,
-      };
-    })
-    .filter(
-      (replacement): replacement is TextReplacementPayload =>
-        replacement !== undefined,
-    );
+  // Blank fields are sent with an empty value so the server removes their
+  // targets instead of leaving placeholders in the generated document.
+  const textReplacements = sortByOrder(schema.textFields).map(
+    (field): TextReplacementPayload => ({
+      fieldId: field.id,
+      label: field.label.trim(),
+      replacementTarget: field.replacementTarget.trim(),
+      type: field.type,
+      value: textValues[field.id] ?? "",
+    }),
+  );
   const imageReplacementsMeta = sortByOrder(schema.imageFields)
     .map((field): ImageReplacementPayload | undefined => {
       const imageValue = imageFiles[field.id];
       const file = imageValue?.file;
 
       if (!file) {
+        // No image uploaded: clear the target as blank text.
+        textReplacements.push({
+          fieldId: field.id,
+          label: field.label.trim(),
+          replacementTarget: field.replacementTarget.trim(),
+          value: "",
+        });
+
         return undefined;
       }
 

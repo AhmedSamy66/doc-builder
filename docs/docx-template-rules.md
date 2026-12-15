@@ -29,6 +29,19 @@ Avoid splitting replacement targets across styled runs. For example, do not
 bold only `{client` and leave `Name}` unstyled. Prefer typing targets directly
 in Word and applying formatting to the whole target.
 
+## Blank Values And Line Breaks
+
+Optional text and image fields left blank are replaced with nothing, so their
+targets never appear in the generated document. Only the target is removed; the
+surrounding label and paragraph stay.
+
+Because of this, do not use real document text as the target of an optional
+field expecting it to be kept when the field is blank. Set a default value
+instead.
+
+Line breaks typed in a value become Word line breaks (`w:br`) inside the same
+paragraph.
+
 ## Image Target Rules
 
 Image replacement targets should be alone in their own paragraph.

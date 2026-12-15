@@ -29,6 +29,8 @@ const IMAGE_PLACEHOLDER_MODULE =
   "open-xml-templating/docxtemplater-image-module";
 const IMAGE_TOKEN_START_DELIMITER = "%%DOCX_IMAGE_START%%";
 const IMAGE_TOKEN_END_DELIMITER = "%%DOCX_IMAGE_END%%";
+// Unicode noncharacter: valid in XML but never present in real document text.
+const LINE_BREAK_MARKER = "\uFDD0";
 const CM_TO_IMAGE_PIXELS = 96 / 2.54;
 const DEFAULT_IMAGE_ASPECT_RATIO = 1;
 
@@ -455,6 +457,63 @@ function replaceTargetInTextNodeGroup(
   return matchOffsets.length;
 }
 
+// Reads `data` directly: xmldom's textContent goes stale after `data` is edited.
+function getWordTextElementText(element: XmlNode) {
+  return getChildNodes(element)
+    .filter(isCharacterDataNode)
+    .map((textNode) => textNode.data)
+    .join("");
+}
+
+function convertLineBreakMarkers(document: XmlDocument) {
+  const textElements: XmlElement[] = [];
+
+  function visit(node: XmlNode) {
+    if (isWordTextElement(node)) {
+      if (getWordTextElementText(node).includes(LINE_BREAK_MARKER)) {
+        textElements.push(node as XmlElement);
+      }
+
+      return;
+    }
+
+    for (const childNode of getChildNodes(node)) {
+      visit(childNode);
+    }
+  }
+
+  visit(document);
+
+  for (const textElement of textElements) {
+    const parent = textElement.parentNode;
+
+    if (!parent) {
+      continue;
+    }
+
+    const lines = getWordTextElementText(textElement).split(
+      LINE_BREAK_MARKER,
+    );
+
+    lines.forEach((line, index) => {
+      if (index > 0) {
+        parent.insertBefore(
+          document.createElementNS(textElement.namespaceURI, "w:br"),
+          textElement,
+        );
+      }
+
+      const lineElement = textElement.cloneNode(false) as XmlElement;
+
+      lineElement.setAttribute("xml:space", "preserve");
+      lineElement.appendChild(document.createTextNode(line));
+      parent.insertBefore(lineElement, textElement);
+    });
+
+    parent.removeChild(textElement);
+  }
+}
+
 function replaceTargetsInXml(
   xml: string,
   replacements: readonly ReplacementOperation[],
@@ -479,6 +538,8 @@ function replaceTargetsInXml(
     replacementCounts.set(replacement.target, replacementCount);
     totalReplacementCount += replacementCount;
   }
+
+  convertLineBreakMarkers(document);
 
   return {
     replacementCounts,
@@ -683,29 +744,19 @@ function formatTextReplacementValue(replacement: TextReplacementPayload) {
     : replacement.value;
 }
 
-function hasReplacementValue(value: string) {
-  return value.trim().length > 0;
+function toReplacementText(value: string) {
+  // Blank values clear the target so placeholders never reach the output.
+  return value.trim() ? value.replace(/\r\n|\r|\n/g, LINE_BREAK_MARKER) : "";
 }
 
 function buildRenderContext(data: GenerateDocxData) {
-  const replacements: ReplacementOperation[] = data.textReplacements
-    .map((replacement): ReplacementOperation | undefined => {
-      const value = formatTextReplacementValue(replacement);
-
-      if (!hasReplacementValue(value)) {
-        return undefined;
-      }
-
-      return {
-        label: replacement.label,
-        target: replacement.replacementTarget,
-        value,
-      };
-    })
-    .filter(
-      (replacement): replacement is ReplacementOperation =>
-        replacement !== undefined,
-    );
+  const replacements: ReplacementOperation[] = data.textReplacements.map(
+    (replacement) => ({
+      label: replacement.label,
+      target: replacement.replacementTarget,
+      value: toReplacementText(formatTextReplacementValue(replacement)),
+    }),
+  );
   const imageDataByToken = new Map<string, ImageRenderData>();
   const renderData: Record<string, string> = {};
 

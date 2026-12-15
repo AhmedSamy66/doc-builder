@@ -95,10 +95,6 @@ function readOptionalStringValue(record: Record<string, unknown>, key: string) {
   return typeof value === "string" ? value : undefined;
 }
 
-function hasTextReplacementValue(value: string | undefined): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
 function readOptionalPositiveNumber(
   record: Record<string, unknown>,
   key: string,
@@ -602,7 +598,8 @@ function parseTextReplacements(
     const value = readOptionalStringValue(item, "value");
     let textFieldType: TextReplacementFieldType | undefined;
 
-    if (!hasTextReplacementValue(value)) {
+    // Blank strings are kept: they clear the target from the document.
+    if (value === undefined) {
       return;
     }
 
